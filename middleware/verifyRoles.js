@@ -1,15 +1,15 @@
-const verifyRoles = (...allowedRoles) =>{
-    return (req, res, next) =>{
-        if (!req?.roles) return res.sendStatus(401)                               //in case there is no jwt
-        const rolesArray = [...allowedRoles]
-        console.log(rolesArray)                     //allowed roles
-        console.log('-------------------')
-        console.log(req.roles) 
-        console.log(req.user)                     //roles coming from jwt
-        const result = req.roles.map(role => rolesArray.includes(role)).find(val => val === true)     //.map creates a new array...'(role' part means for each role we have, we will compare it to the roles array and see if the rolesarray contains it and if it does, it returns true...'.find' gets the first value to say true...{they are 2 higher order functions}
-        if (!result) return res.sendStatus(401)
-        next()
-    }  
+// Use after verifyJWT:   router.get('/x', verifyJWT, verifyRoles(ROLES.ADMIN), handler)
+// Lets the request through only if the logged-in account has one of the allowed roles.
+const verifyRoles = (...allowedRoles) => {
+  const middleware = (req, res, next) => {
+    if (!req.auth) return res.status(401).json({ error: 'Please log in' })
+    if (!allowedRoles.includes(req.auth.role)) {
+        return res.status(403).json({ error: 'You do not have permission to do this' })
+    }
+    next()
+  }
+  middleware.allowedRoles = allowedRoles   // lets scripts/checkRoutes.js see who a route is limited to
+  return middleware
 }
 
 module.exports = verifyRoles

@@ -1,10 +1,17 @@
-20230802	12:47:50	01fe85a5-ff23-4eda-a39f-6b289107cffb	ReferenceError:emp is not defined
-20230802	12:52:47	ec4bbf3f-ab43-4543-9c75-bb190d2bb14e	SyntaxError:Unexpected end of JSON input
-20230802	12:57:06	116f4452-741f-4c2f-81f9-d04561f4196a	SyntaxError:Unexpected token l in JSON at position 35
-20230802	17:50:14	34acd005-fc61-4151-b359-62af165727fa	ReferenceError:pwd is not defined
-20230802	17:54:10	e1ab475b-a30c-4a56-9bfc-56a0fff77fba	ReferenceError:pwd is not defined
-20230802	17:56:21	2f33d733-4c07-4875-b22d-0be20dc09ca8	ReferenceError:pwd is not defined
-20230802	17:57:06	09934b61-a031-45fb-aea9-d1f1bdcd53a9	ReferenceError:user is not defined
-20230825	17:26:54	817f2d24-aff9-49d2-9fd6-4c076a1eac5e	SyntaxError:Unexpected string in JSON at position 16
-20230825	19:51:57	21eac7a8-da25-4b3f-bdb3-1ddbbfefb2c6	SyntaxError:Unexpected token } in JSON at position 6
-20230830	12:40:53	d64ad015-850a-412b-b562-453acc21970a	SyntaxError:Unexpected string in JSON at position 16
+20261203	13:53:22	3699523f-c0c8-429f-ac96-5d23372f609b	SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+20261203	13:57:46	7a23c1d0-4a94-47fe-9d0e-150d77301fd5	SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)
+20261203	15:36:48	c3ab660c-f8cb-44ad-9763-4da8b8488a52	SyntaxError: Expected double-quoted property name in JSON at position 65 (line 4 column 1)
+20261203	15:37:31	48cc3afc-e8eb-4a63-a677-1fb40e0ff5d2	SyntaxError: Expected double-quoted property name in JSON at position 65 (line 4 column 1)
+20261203	15:38:09	b280fd04-92db-4fbd-8691-8703263f6e6f	SyntaxError: Expected double-quoted property name in JSON at position 64 (line 4 column 1)
+20261203	19:44:05	9d7d1cc3-4502-4f35-bf75-c16bc802157e	SyntaxError: Expected double-quoted property name in JSON at position 43 (line 3 column 1)
+20261204	11:48:55	22dc76af-ac9f-45d7-bf40-e8cb90c8d019	SyntaxError: Expected double-quoted property name in JSON at position 24 (line 3 column 1)
+20261204	12:11:22	b4d5731b-790d-48e2-b0e3-040e304bc24b	TypeError: Cannot read properties of undefined (reading 'safeParse')
+20261204	12:11:39	3e93b8ad-d96a-4684-8c18-ba897b5ac8a5	TypeError: Cannot read properties of undefined (reading 'safeParse')
+20261204	12:12:13	06805bc8-cb30-4bc8-8964-b4ef4e44fff1	TypeError: Cannot read properties of undefined (reading 'safeParse')
+20261204	12:13:49	6818a9e0-8c52-4d77-bebc-bc33e606d343	TypeError: Cannot read properties of undefined (reading 'safeParse')
+20261205	16:00:39	e3d3b000-adbc-4449-b746-5d332b1bd8aa	Old refresh token reused, session ended for account f89a127b-97eb-4416-ac9e-5435d20a330c
+20261205	16:09:39	43cc5e57-b292-487f-93ff-0f7ce85653a2	TypeError: fn is not a function
+20261205	16:09:49	0b7c9389-e833-41e7-bc7b-d0077f633e86	TypeError: fn is not a function
+20261205	16:09:53	acb883a1-eb9e-4464-b622-06b0ae65927f	TypeError: fn is not a function
+20261205	16:10:15	56b73175-8204-4c99-bd91-c12116075f5a	TypeError: fn is not a function
+20261205	16:12:04	eb1519b9-ade3-4073-9361-608aff97a593	TypeError: fn is not a function

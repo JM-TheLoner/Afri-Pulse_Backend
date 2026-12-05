@@ -1,7 +1,7 @@
 const ROLES_LIST = {
-    "Admin": 1234,
-    "Editor": 1111,
-    "User": 1000
+    USER: 'user',
+    FACILITY: 'facility',
+    ADMIN: 'admin',
 }
  
 module.exports = ROLES_LIST

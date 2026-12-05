@@ -1,8 +1,17 @@
 {
-  "name": "node_learn",
+  "name": "afripulse-backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "AfriPulse Hub API: connects people with blood facilities",
   "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "dev": "nodemon index.js",
+    "create-admin": "node scripts/createAdmin.js",
+    "check-routes": "node scripts/checkRoutes.js"
+  },
   "dependencies": {
     "bcrypt": "^5.1.0",
     "cookie-parser": "^1.4.6",
@@ -11,16 +20,13 @@
     "dotenv": "^16.3.1",
     "express": "^4.18.2",
     "jsonwebtoken": "^9.0.1",
-    "mongoose": "^7.4.4",
-    "regenerator-runtime": "^0.13.11",
-    "uuid": "^9.0.0"
+    "nodemailer": "^6.9.14",
+    "pg": "^8.11.3",
+    "uuid": "^9.0.0",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@types/uuid": "^9.0.2"
-  },
-  "scripts": {
-    "start": "node index",
-    "dev": "nodemon index"
+    "nodemon": "^3.0.1"
   },
   "author": "",
   "license": "ISC"

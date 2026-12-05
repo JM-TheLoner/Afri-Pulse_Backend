@@ -1,38 +1,70 @@
-const User = require ('../model/Users')
-const bcrypt = require ('bcrypt')
-const jwt = require ('jsonwebtoken')
+const db = require('../config/dbConn')
+const { verifyPassword, DUMMY_HASH } = require('../utils/passwords')
+const { findAccountByEmail, publicUser } = require('../utils/accounts')
+const { hashToken, signAccessToken, clearRefreshCookie, REFRESH_COOKIE } = require('../utils/tokens')
+const { startSession, rotateSession } = require('./sessionHelpers')
 
-const handleLogin = async (req,res)=>{
-    const { user, pwd } = req.body 
-    if (!user || !pwd) return res.status(400).json({"message": 'Enter a Username and a password'})      //confirm they are both there
-    const un = await User.findOne({username: user}).exec()   //check for duplicates
-    if (!un) return res.sendStatus(401)
-    const pd = await bcrypt.compare(pwd, un.password)
-    if (pd) {
-        const roles = Object.values(un.roles)
-        const accessToken = jwt.sign(           //defining the access token
-            {"userInfo": { 
-                    "username":un.username,
-                    "roles" : roles
-                }
-            },
-            process.env.ACCESS_TOKEN_SECRET,
-            { expiresIn: '18000s'}
-        )    
-        const refreshToken = jwt.sign(           //defining the refresh token
-            {"username":un.username},
-            process.env.REFRESH_TOKEN_SECRET,
-            { expiresIn: '1d'}
-        )    
-        un.refreshToken = refreshToken
-        const result = await un.save()
-        console.log(result)
-        res.json(result)
-        res.cookie('jwt', refreshToken, { httpOnly: true, sameSite: 'None', secure: true, maxAge: 24*60*60*1000})   //the math here is trying to calculate one day in milliseconds
-        res.json({ accessToken })
-    } else{
-        res.sendStatus(401)
+// POST /login
+const login = async (req, res) => {
+    const { email, password } = req.body
+
+    const account = await findAccountByEmail(email)
+
+    // Always do one password check, even when the email does not exist, so a wrong email takes
+    // as long as a wrong password. Both get the same answer too.
+    const matches = await verifyPassword(password, account ? account.password_hash : DUMMY_HASH)
+    if (!account || !matches) {
+        return res.status(401).json({ error: 'Incorrect email or password' })
     }
+
+    await startSession(res, account)
+    res.json({
+        accessToken: signAccessToken(account),
+        user: publicUser(account),
+    })
 }
 
-module.exports = { handleLogin }
+// POST /refresh
+// The browser sends the refresh cookie by itself. Every use swaps it for a NEW refresh token
+// (see rotateSession) and returns a new 15-minute access token. This is how someone stays logged
+// in without keeping a long-lived token where page scripts can read it.
+const refresh = async (req, res) => {
+    const token = req.cookies && req.cookies[REFRESH_COOKIE]
+    if (typeof token !== 'string' || token.length === 0) {
+        return res.status(401).json({ error: 'Please log in' })
+    }
+
+    const session = await rotateSession(res, token)
+    if (!session) {
+        clearRefreshCookie(res)
+        return res.status(401).json({ error: 'Please log in' })
+    }
+
+    res.json({
+        accessToken: signAccessToken(session.account),
+        user: publicUser(session.account),
+    })
+}
+
+// POST /logout
+// Ends only THIS device's session. Always answers 204 so the frontend can simply clear its state.
+const logout = async (req, res) => {
+    const token = req.cookies && req.cookies[REFRESH_COOKIE]
+    if (typeof token === 'string' && token.length > 0) {
+        const hash = hashToken(token)
+        // The token may be the current one or the one just replaced (a request that raced a
+        // refresh), so both count.
+        await db.query('DELETE FROM refresh_tokens WHERE token_hash = $1 OR prev_hash = $1', [hash])
+        await db.query(
+            `UPDATE admins
+                SET refresh_token_hash = NULL, refresh_token_expires = NULL,
+                    prev_refresh_token_hash = NULL, refresh_token_rotated_at = NULL
+              WHERE refresh_token_hash = $1 OR prev_refresh_token_hash = $1`,
+            [hash]
+        )
+    }
+    clearRefreshCookie(res)
+    res.sendStatus(204)
+}
+
+module.exports = { login, refresh, logout }

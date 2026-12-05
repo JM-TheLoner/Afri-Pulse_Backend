@@ -1,16 +1,45 @@
-const mongoose = require ('mongoose')
+const { Pool } = require('pg')
+const config = require('./env')
+const { logEvents } = require('../middleware/logEvents')
 
-const DATABASE_URI=`mongodb+srv://JMTheLoner:_Jaymono6@cluster0.6upm9e9.mongodb.net/?retryWrites=true&w=majority`
+const pool = new Pool({
+    connectionString: config.databaseUrl,
+    ssl: config.databaseSsl,
+    max: 10,
+})
 
-const connectDB = async () => {
-    try{
-        await mongoose.connect(DATABASE_URI, {          //in this object we will pass in a couple of options that will prevent warnings we would get from mongoDB otherwise
-            useUnifiedTopology : true,
-            useNewUrlParser : true
-        })
-    } catch (err){
-        console.log(err)
+// An idle connection dropping must not crash the server.
+pool.on('error', (err) => {
+    logEvents(`${err.name}: ${err.message}`, 'errLog.txt')
+})
+
+// Run one query. 
+// ALWAYS pass values in the params array ($1, $2, ...) and never build the SQL text by joining strings with user input. 
+// That is what stops SQL injection.
+const query = (text, params) => pool.query(text, params)
+
+// Run several queries as one all-or-nothing unit 
+// If one part of the function throws, everything it did is undone.
+const withTransaction = async (work) => {
+    const client = await pool.connect()
+    try {
+        await client.query('BEGIN')
+        const result = await work(client)
+        await client.query('COMMIT')
+        return result
+    } catch (err) {
+        try {
+            await client.query('ROLLBACK')
+        } catch (rollbackErr) {
+            logEvents(`${rollbackErr.name}: ${rollbackErr.message}`, 'errLog.txt')
+        }
+        throw err
+    } finally {
+        client.release()
     }
 }
 
-module.exports = connectDB
+const checkConnection = () => pool.query('SELECT 1')
+const close = () => pool.end()
+
+module.exports = { query, withTransaction, checkConnection, close }
