@@ -32,15 +32,7 @@ Deleted accounts: booking history stays, and the deleted account shows as delete
 Notifications: one stored row per event, shown only to the people it is addressed to.
 Statistics: counts of people (never amounts of blood). Each logged-in role sees its own numbers, and GET /stats/public gives the totals shown on the Home page.
 Safety: every input is validated, every query is parameterized, rate limits protect login, sign-up, password reset and writes, and the database repeats the important rules with its own constraints and triggers.
-Routes
 
-Public: /health, /register/user, /register/facility, /login, /refresh, /logout, /password/forgot, /password/reset, /facilities (search, locations, match, one facility), /stats/public.
-
-Logged in: /account, /password/change, /bookings, /notifications, /stats.
-
-Admins only: everything under /admin (users, facilities approve and reject, bookings).
-
-Admin actions are written to logs/adminLog.txt. Logs are not committed.
 
 Folders
 config/ settings, allowed origins, components, booking rules, compatibility rules
@@ -51,6 +43,7 @@ validation/ the input rules for each route
 utils/ shared helpers (matching, notifications, statistics, expiring bookings, passwords, tokens, mail)
 scripts/ createAdmin.js and checkRoutes.js
 server/Schema.sql the whole database (tables, constraints, triggers and the history view)
+
 Notes
-Compatibility rules are textbook rules and still need verification by a medical professional.
+Compatibility rules are textbook rules and will need verification by a medical professional before profesional use.
 Rate limits are kept in server memory, so they reset when the server restarts and apply per server.

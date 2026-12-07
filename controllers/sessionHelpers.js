@@ -3,10 +3,10 @@ const { randomToken, hashToken, REFRESH_DAYS, MAX_SESSIONS, ROTATION_GRACE_SECON
 const { logEvents } = require('../middleware/logEvents')
 
 // Starts a login session: makes a refresh token, stores its HASH, and puts the token in the cookie.
-//  - admins: one session only. The hash is stored on the admin row, replacing the old one,
-//    which signs out any other device.
+//  - admins: one session only. The hash is stored on the admin row, replacing the old one, which signs out any other device.
 //  - users and facilities: one row per device in refresh_tokens (up to MAX_SESSIONS devices).
-const startSession = async (res, { id, role }) => {
+//    oldToken is the refresh cookie the browser sent with the login, if any. When it belongs to a live session of this same account, that session is replaced, so logging in again in the same browser never takes a second place in the list.
+const startSession = async (res, { id, role }, oldToken = null) => {
     const token = randomToken()
     const hash = hashToken(token)
     const days = REFRESH_DAYS[role]
@@ -22,11 +22,25 @@ const startSession = async (res, { id, role }) => {
             [hash, days, id]
         )
     } else {
-        await db.query(
-            `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
-             VALUES ($1, $2, now() + make_interval(days => $3))`,
-            [id, hash, days]
-        )
+        let replaced = false
+        if (typeof oldToken === 'string' && oldToken.length > 0 && oldToken.length < 200) {
+            const swapped = await db.query(
+                `UPDATE refresh_tokens
+                    SET token_hash = $1, expires_at = now() + make_interval(days => $2), created_at = now(),
+                        prev_hash = NULL, rotated_at = NULL
+                  WHERE user_id = $3 AND token_hash = $4 AND expires_at > now()
+                  RETURNING id`,
+                [hash, days, id, hashToken(oldToken)]
+            )
+            replaced = swapped.rows.length > 0
+        }
+        if (!replaced) {
+            await db.query(
+                `INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+                 VALUES ($1, $2, now() + make_interval(days => $3))`,
+                [id, hash, days]
+            )
+        }
         // Tidy up: remove expired sessions and keep only the newest MAX_SESSIONS.
         await db.query(
             `DELETE FROM refresh_tokens
@@ -73,14 +87,10 @@ const loadUserAccount = async (id) => {
 // REFRESH WITH ROTATION. Every use of a refresh token swaps it for a new one.
 // Returns { account, rotated } or null (not logged in).
 //
-//  1. Normal case: the token matches the current one. ONE atomic UPDATE checks it and replaces it,
-//     so two requests can never both win. The old hash is kept as "previous" for a few seconds.
+//  1. Normal case: the token matches the current one. ONE atomic UPDATE checks it and replaces it so two requests can never both win. The old hash is kept as "previous" for a few seconds.
 //     rotated = true: the caller must send the new cookie.
-//  2. Race case: the token is the PREVIOUS one and was replaced a moment ago (another tab or
-//     request refreshed first). Answer normally but do NOT hand out another token; the browser
-//     already has the new cookie from the winner. rotated = false.
-//  3. Replay: the token is a previous one that was replaced longer ago. Someone is using a copy of
-//     an old token, so the whole session is ended. null.
+//  2. Race case: the token is the PREVIOUS one and was replaced a moment ago (another tab or request refreshed first). Answer normally but do NOT hand out another token; the browser already has the new cookie from the winner. rotated = false.
+//  3. Replay: the token is a previous one that was replaced longer ago. Someone is using a copy of an old token, so the whole session is ended. null.
 const rotateSession = async (res, token) => {
     const oldHash = hashToken(token)
     const newToken = randomToken()
