@@ -418,3 +418,15 @@
 20261205	16:11:01	e10c97f1-f895-40aa-bc2f-e997c5e86f29	GET	 undefined	/stats/
 20261205	16:12:04	d95aa184-709a-49ed-a292-07866244a4eb	GET	 undefined	/stats/public
 20261205	16:17:53	3b37290c-5b69-48bb-bd3e-d4b20d7a5e01	GET	 undefined	/stats/public
+20261214	12:04:59	540d9093-1ec6-49ea-8557-d293019a7d3e	GET	 http://localhost:5173	/stats/public
+20261214	12:04:59	0ec83c50-e80c-4a89-8983-263e316d74d7	OPTIONS	 http://localhost:5173	/refresh
+20261214	12:04:59	c69cf8c0-f40e-41b6-be8f-e9a680a3e647	POST	 http://localhost:5173	/refresh
+20261214	12:04:59	46ef13a9-9edc-4716-ae59-2a91c66ce1b5	GET	 http://localhost:5173	/stats/public
+20261214	12:05:06	3cc5e6d8-5de1-4c01-8f66-34429ae4f31e	OPTIONS	 http://localhost:5173	/refresh
+20261214	12:05:06	9341c1e7-892b-47c0-831c-fbb3c7786d35	GET	 http://localhost:5173	/stats/public
+20261214	12:05:06	e69994c1-2c9b-4541-951a-5f7db2f8cae4	POST	 http://localhost:5173	/refresh
+20261214	12:05:06	4b3422cf-ac68-4fba-bd0f-c32e2d9d461b	GET	 http://localhost:5173	/stats/public
+20261214	12:05:27	66844fe5-821a-4e3d-8175-9f6f47d0c114	GET	 http://localhost:5173	/facilities
+20261214	12:05:27	46066b9a-ddae-4453-9195-26581e1275e3	GET	 http://localhost:5173	/facilities
+20261214	12:05:37	c9ea2a25-b7fb-42f6-84ed-f514528cdb82	GET	 http://localhost:5173	/stats/public
+20261214	12:05:37	4e276eaf-df54-4bb6-954f-3b0f57ac8613	GET	 http://localhost:5173	/stats/public

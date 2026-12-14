@@ -5,7 +5,7 @@ const common = require('./commonPasswords')
 // person but makes guessing millions of passwords slow. The salt is created automatically and
 // stored inside the hash string.
 const COST = 10
-const MIN_LENGTH = 10
+const MIN_LENGTH = 8
 const MAX_BYTES = 72     // bcrypt silently ignores anything after 72 bytes, so we refuse longer ones
 
 const hashPassword = (password) => bcrypt.hash(password, COST)

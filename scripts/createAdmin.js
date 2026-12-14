@@ -43,7 +43,7 @@ const ask = (question, { hidden = false } = {}) => {
 const main = async () => {
     const name = (await ask('Admin name: ')).trim()
     const email = (await ask('Admin email: ')).trim().toLowerCase()
-    const password = await ask('Password (at least 10 characters, hidden): ', { hidden: true })
+    const password = await ask('Password (at least 8 characters, hidden): ', { hidden: true })
     const again = await ask('Type the password again: ', { hidden: true })
 
     if (name.length < 2) throw new Error('Name must be at least 2 characters')
