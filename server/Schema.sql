@@ -53,6 +53,7 @@ CREATE TABLE users (
     -- Store a hash of the emailed token, never the raw token.
     reset_token_hash    text,
     reset_token_expires timestamptz,
+    password_changed_at timestamptz,   -- used by verifyJWT; NULL means never changed
     created_at          timestamptz NOT NULL DEFAULT now(),
     UNIQUE (id, role),
     -- facilities must have a location, because search is by state and city

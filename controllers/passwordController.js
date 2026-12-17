@@ -2,9 +2,9 @@ const db = require('../config/dbConn')
 const config = require('../config/env')
 const { findAccountByEmail } = require('../utils/accounts')
 const { hashPassword, verifyPassword } = require('../utils/passwords')
-const { randomToken, hashToken, RESET_MINUTES, clearRefreshCookie } = require('../utils/tokens')
+const { randomToken, hashToken, RESET_MINUTES, clearRefreshCookie, signAccessToken } = require('../utils/tokens')
 const { sendPasswordResetEmail } = require('../utils/mailer')
-const { endAllSessions } = require('./sessionHelpers')
+const { endAllSessions, startSession } = require('./sessionHelpers')
 const { logEvents } = require('../middleware/logEvents')
 
 // POST /password/forgot
@@ -12,7 +12,7 @@ const { logEvents } = require('../middleware/logEvents')
 // out who has an account.
 const forgot = async (req, res) => {
     const { email } = req.body
-    const reply = { message: 'If an account with that email exists, a reset link has been sent. It works for 10 minutes.' }
+    const reply = { message: 'A reset link has been sent to that email. It remains valid for 10 minutes.' }
 
     const account = await findAccountByEmail(email)
     if (account) {
@@ -38,7 +38,8 @@ const forgot = async (req, res) => {
 
 // POST /password/reset   { token, password }
 // The link works once. One UPDATE both checks the link and uses it up, so two people (or two
-// clicks) can never both succeed.
+// clicks) can never both succeed. Setting password_changed_at kills every access token issued
+// before now (see verifyJWT), and every refresh token is deleted, so it signs out everywhere.
 const reset = async (req, res) => {
     const { token, password } = req.body
     const tokenHash = hashToken(token)
@@ -47,7 +48,8 @@ const reset = async (req, res) => {
     const done = await db.withTransaction(async (client) => {
         const user = await client.query(
             `UPDATE users
-                SET password_hash = $1, reset_token_hash = NULL, reset_token_expires = NULL
+                SET password_hash = $1, password_changed_at = now(),
+                    reset_token_hash = NULL, reset_token_expires = NULL
               WHERE reset_token_hash = $2 AND reset_token_expires > now()
           RETURNING id`,
             [passwordHash, tokenHash]
@@ -76,6 +78,9 @@ const reset = async (req, res) => {
 }
 
 // POST /password/change   { currentPassword, newPassword }   (must be logged in)
+// Signs out every other device: for users and facilities password_changed_at kills all older access
+// tokens, and every refresh token is deleted (an admin's single session is replaced). This device stays signed in because it is given a new refresh cookie and a new
+// access token in the reply.
 const change = async (req, res) => {
     const { id, role } = req.auth
     const { currentPassword, newPassword } = req.body
@@ -101,12 +106,17 @@ const change = async (req, res) => {
         if (role === 'admin') {
             await client.query('UPDATE admins SET password_hash = $1 WHERE id = $2', [passwordHash, id])
         } else {
-            await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, id])
+            await client.query('UPDATE users SET password_hash = $1, password_changed_at = now() WHERE id = $2', [passwordHash, id])
         }
         await endAllSessions({ id, role }, client)
     })
-    clearRefreshCookie(res)
-    res.json({ message: 'Password changed. Please log in again.' })
+
+    // After the commit: a new session for THIS device only (the old cookie was just deleted above).
+    await startSession(res, { id, role })
+    res.json({
+        message: 'Password changed. Your other devices have been signed out.',
+        accessToken: signAccessToken({ id, role }),
+    })
 }
 
 module.exports = { forgot, reset, change }

@@ -15,3 +15,5 @@
 20261205	16:09:53	acb883a1-eb9e-4464-b622-06b0ae65927f	TypeError: fn is not a function
 20261205	16:10:15	56b73175-8204-4c99-bd91-c12116075f5a	TypeError: fn is not a function
 20261205	16:12:04	eb1519b9-ade3-4073-9361-608aff97a593	TypeError: fn is not a function
+20261217	12:52:08	3bb7204a-d5d5-4d73-a527-1f993d59c375	error: column "password_changed_at" of relation "users" does not exist
+20261217	12:52:11	d20ae723-79a7-4345-a630-3395b0e7fcb7	error: column "password_changed_at" of relation "users" does not exist

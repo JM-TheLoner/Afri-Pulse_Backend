@@ -53,6 +53,8 @@ const locations = async (req, res) => {
 }
 
 // GET /facilities?state=&city=&page=&limit=
+// GET /facilities?state=&city=&page=&limit=
+// City is optional. With no city, every approved facility in the state is returned.
 const list = async (req, res) => {
     const { state, city, page, limit } = req.query
 
@@ -60,17 +62,19 @@ const list = async (req, res) => {
         `SELECT count(*)::int AS n
            FROM users u JOIN facility_details f ON f.user_id = u.id
           WHERE u.role = 'facility' AND f.approved
-            AND lower(u.state) = lower($1) AND lower(u.city) = lower($2)`,
-        [state, city]
+            AND lower(u.state) = lower($1)
+            AND ($2::text IS NULL OR lower(u.city) = lower($2))`,
+        [state, city || null]
     )
     const found = await db.query(
         `SELECT ${FACILITY_COLUMNS}
            FROM users u JOIN facility_details f ON f.user_id = u.id
           WHERE u.role = 'facility' AND f.approved
-            AND lower(u.state) = lower($1) AND lower(u.city) = lower($2)
+            AND lower(u.state) = lower($1)
+            AND ($2::text IS NULL OR lower(u.city) = lower($2))
           ORDER BY lower(u.name), u.id
           LIMIT $3 OFFSET $4`,
-        [state, city, limit, (page - 1) * limit]
+        [state, city || null, limit, (page - 1) * limit]
     )
     res.json({ total: total.rows[0].n, page, limit, facilities: found.rows.map(publicFacility) })
 }

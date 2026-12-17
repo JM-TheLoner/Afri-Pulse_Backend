@@ -1,6 +1,6 @@
 const db = require('../config/dbConn')
 const { verifyPassword } = require('../utils/passwords')
-const { createNotification } = require('../utils/notify')
+const { createNotification, adminIds } = require('../utils/notify')
 const { expireOverdue } = require('../utils/expireBookings')
 const { userStats, facilityStats } = require('../utils/stats')
 const { logEvents } = require('../middleware/logEvents')
@@ -177,7 +177,8 @@ const userStatsFor = async (req, res) => {
 // ---------------------------------------------------------------------------
 
 // A facility stays hidden (approved = false) until an admin approves it. "afripulse.admin_change" tells the
-// database this change comes from an admin. Both routes write to the facility's own notifications.
+// database this change comes from an admin. Both routes write to the facility's own notifications, and also
+// tell EVERY admin which admin did it (so nobody can say they did not do it). There is no way to delete a notice.
 const facilityRow = async (client, id) => {
     if (!UUID.test(id)) return null
     const found = await client.query(
@@ -188,6 +189,13 @@ const facilityRow = async (client, id) => {
         [id]
     )
     return found.rows[0] || null
+}
+
+// Who is doing this, in words, for the notice every admin receives: "Admin Ada" (or "An administrator"
+// if the admin's account cannot be found).
+const actingAdminLabel = async (client, adminId) => {
+    const found = await client.query('SELECT name FROM admins WHERE id = $1', [adminId])
+    return found.rows[0] ? `Admin ${found.rows[0].name}` : 'An administrator'
 }
 
 // POST /admin/facilities/:id/approve
@@ -203,6 +211,13 @@ const approveFacility = async (req, res) => {
             type: 'facility_approved',
             facilityId: facility.id,
             message: `Facility "${facility.name}" was approved. It is now visible in searches and can receive bookings.`,
+        })
+        // Every admin (the acting one too) sees who approved it.
+        await createNotification(client, {
+            recipientIds: await adminIds(client),
+            type: 'admin_approved_facility',
+            facilityId: facility.id,
+            message: `${await actingAdminLabel(client, req.auth.id)} approved facility "${facility.name}".`,
         })
         return { changed: true }
     })
@@ -226,6 +241,13 @@ const rejectFacility = async (req, res) => {
             type: 'facility_rejected',
             facilityId: facility.id,
             message: `Facility "${facility.name}" was not approved. Reason: ${reason}`,
+        })
+        // Every admin (the acting one too) sees who rejected it, and why.
+        await createNotification(client, {
+            recipientIds: await adminIds(client),
+            type: 'admin_rejected_facility',
+            facilityId: facility.id,
+            message: `${await actingAdminLabel(client, req.auth.id)} did not approve facility "${facility.name}". Reason: ${reason}`,
         })
         return true
     })

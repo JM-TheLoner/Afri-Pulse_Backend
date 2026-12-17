@@ -8,7 +8,7 @@ const place = z.string().trim().min(1, 'Required').max(60, 'Too long')
 // GET /facilities?state=Lagos&city=Ikeja&page=1&limit=50
 const listQuery = z.object({
     state: place,
-    city: place,
+    city: place.optional(),
     page: z.coerce.number().int().min(1).max(10000).default(1),
     limit: z.coerce.number().int().min(1).max(100).default(50),
 })
