@@ -2,7 +2,7 @@ const crypto = require('crypto')
 const db = require('../config/dbConn')
 const rules = require('../config/bookingRules')
 const { evaluateFacility } = require('../utils/matching')
-const { createNotification } = require('../utils/notify')
+const { createNotification, adminIds } = require('../utils/notify')
 const { expireOverdue } = require('../utils/expireBookings')
 const { todayIn, addDays, isoWeekday, WEEKDAY_NAMES } = require('../utils/dates')
 const { UUID } = require('../validation/bookingSchemas')
@@ -259,7 +259,7 @@ const ROW_SELECT = `
     SELECT b.id, b.reference, b.type, b.booking_date::text AS booking_date, b.status, b.note, b.created_at,
            COALESCE(b.booker_id = $1, false) AS i_booked, COALESCE(b.facility_id = $1, false) AS i_am_facility,
            COALESCE(b.facility_id::text, 'deleted') AS facility_id, fu.name AS facility_name, fu.state AS facility_state,
-           fu.city AS facility_city, fu.phone AS facility_phone, fu.email AS facility_email, fd.address AS facility_address,
+           fu.city AS facility_city, fu.phone AS facility_phone, fd.address AS facility_address,
            COALESCE(b.booker_id::text, 'deleted') AS booker_id, b.booker_role, bu.name AS booker_name, bu.phone AS booker_phone,
            COALESCE(d.person_name, r.patient_name) AS person_name,
            COALESCE(d.component, r.component) AS component,
@@ -291,7 +291,6 @@ const toCards = (rows, references, { admin = false } = {}) => {
                     city: row.facility_city,
                     address: row.facility_address,
                     phone: row.facility_phone,
-                    email: row.facility_email,
                     mapsUrl: mapsUrl(row.facility_address, row.facility_city, row.facility_state),
                 },
                 people: [],
@@ -400,8 +399,10 @@ const people = async (req, res) => {
 // ---------------------------------------------------------------------------
 // The change itself, used by the booker or facility (PATCH /bookings/:id/status) and by an admin
 // (PATCH /admin/bookings/:id/status). Call inside a transaction. actor = { id, role }.
-// An admin can complete or cancel any booking; the text of the notice then says "an administrator".
-const changeStatus = async (client, { id, status, reason, actor }) => {
+// An admin can complete or cancel any booking. The booker and the facility are told "an administrator"
+// (no name). Every admin gets a second notice that names the admin who did it, unless notifyAdmins is
+// false (used when deleting an account cancels many bookings at once).
+const changeStatus = async (client, { id, status, reason, actor, notifyAdmins = true }) => {
     const row = (
         await client.query(
             `SELECT b.id, b.reference, b.type, b.status, b.booker_id, b.facility_id,
@@ -444,6 +445,20 @@ const changeStatus = async (client, { id, status, reason, actor }) => {
         bookingId: id,
         message,
     })
+
+    // The record for the admins: which admin did it, so the others can see it
+    if (isAdmin && notifyAdmins) {
+        const adminName = (await client.query('SELECT name FROM admins WHERE id = $1', [actor.id])).rows[0]?.name || 'An administrator'
+        await createNotification(client, {
+            recipientIds: await adminIds(client),
+            type: status === 'cancelled' ? 'admin_booking_cancelled' : 'admin_booking_completed',
+            bookingId: id,
+            message:
+                status === 'cancelled'
+                    ? `Booking ${row.reference}: the ${typeWord(row.type)} for ${who} was cancelled by admin ${adminName}. Reason: ${reason}`
+                    : `Booking ${row.reference}: the ${typeWord(row.type)} for ${who} was marked completed by admin ${adminName}.`,
+        })
+    }
 
     return { bookingId: id, reference: row.reference, status, note: status === 'cancelled' ? reason : null }
 }

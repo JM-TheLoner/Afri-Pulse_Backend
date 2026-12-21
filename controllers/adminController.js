@@ -151,7 +151,7 @@ const removeUser = async (req, res) => {
                 [id]
             )
             for (const row of pending.rows) {
-                await changeStatus(client, { id: row.id, status: 'cancelled', reason: REMOVED_NOTE, actor: req.auth })
+                await changeStatus(client, { id: row.id, status: 'cancelled', reason: REMOVED_NOTE, actor: req.auth, notifyAdmins: false })
             }
             await client.query('DELETE FROM users WHERE id = $1', [id])
             return { cancelledBookings: pending.rows.length }
@@ -177,8 +177,7 @@ const userStatsFor = async (req, res) => {
 // ---------------------------------------------------------------------------
 
 // A facility stays hidden (approved = false) until an admin approves it. "afripulse.admin_change" tells the
-// database this change comes from an admin. Both routes write to the facility's own notifications, and also
-// tell EVERY admin which admin did it (so nobody can say they did not do it). There is no way to delete a notice.
+// database this change comes from an admin. Both routes write to the facility's own notifications.
 const facilityRow = async (client, id) => {
     if (!UUID.test(id)) return null
     const found = await client.query(
@@ -191,11 +190,10 @@ const facilityRow = async (client, id) => {
     return found.rows[0] || null
 }
 
-// Who is doing this, in words, for the notice every admin receives: "Admin Ada" (or "An administrator"
-// if the admin's account cannot be found).
-const actingAdminLabel = async (client, adminId) => {
-    const found = await client.query('SELECT name FROM admins WHERE id = $1', [adminId])
-    return found.rows[0] ? `Admin ${found.rows[0].name}` : 'An administrator'
+// A record for every admin that names the admin who made the change (text = before + name + after)
+const tellAdmins = async (client, adminId, type, facilityId, before, after) => {
+    const name = (await client.query('SELECT name FROM admins WHERE id = $1', [adminId])).rows[0]?.name || 'An administrator'
+    await createNotification(client, { recipientIds: await adminIds(client), type, facilityId, message: before + name + after })
 }
 
 // POST /admin/facilities/:id/approve
@@ -212,13 +210,7 @@ const approveFacility = async (req, res) => {
             facilityId: facility.id,
             message: `Facility "${facility.name}" was approved. It is now visible in searches and can receive bookings.`,
         })
-        // Every admin (the acting one too) sees who approved it.
-        await createNotification(client, {
-            recipientIds: await adminIds(client),
-            type: 'admin_approved_facility',
-            facilityId: facility.id,
-            message: `${await actingAdminLabel(client, req.auth.id)} approved facility "${facility.name}".`,
-        })
+        await tellAdmins(client, req.auth.id, 'admin_facility_approved', facility.id, `Facility "${facility.name}" was approved by admin `, '.')
         return { changed: true }
     })
     if (!outcome) return res.status(404).json(NOT_FOUND)
@@ -242,13 +234,7 @@ const rejectFacility = async (req, res) => {
             facilityId: facility.id,
             message: `Facility "${facility.name}" was not approved. Reason: ${reason}`,
         })
-        // Every admin (the acting one too) sees who rejected it, and why.
-        await createNotification(client, {
-            recipientIds: await adminIds(client),
-            type: 'admin_rejected_facility',
-            facilityId: facility.id,
-            message: `${await actingAdminLabel(client, req.auth.id)} did not approve facility "${facility.name}". Reason: ${reason}`,
-        })
+        await tellAdmins(client, req.auth.id, 'admin_facility_rejected', facility.id, `Facility "${facility.name}" was rejected by admin `, `. Reason: ${reason}`)
         return true
     })
     if (!outcome) return res.status(404).json(NOT_FOUND)
@@ -260,20 +246,28 @@ const rejectFacility = async (req, res) => {
 // Bookings: every booking on the platform
 // ---------------------------------------------------------------------------
 
-// GET /admin/bookings?status=&type=&date=&facilityId=&bookerId=&reference=&page=&limit=
+// GET /admin/bookings?status=&type=&date=&facilityId=&bookerId=&accountId=&bookedBy=&reference=&page=&limit=
+// accountId: made by OR at this account. bookedBy: in_house (facility booked at itself) or cross (anyone else)
+// reference: any part of the booking number, upper or lower case
 const listBookings = async (req, res) => {
-    const { status = null, type = null, date = null, facilityId = null, bookerId = null, reference = null, page, limit } = req.query
+    const { status = null, type = null, date = null, facilityId = null, bookerId = null, accountId = null, bookedBy = null, reference = null, page, limit } = req.query
     const where = `($1::booking_type IS NULL OR type = $1::booking_type)
         AND ($2::date IS NULL OR booking_date = $2::date)
         AND ($3::uuid IS NULL OR facility_id = $3::uuid)
         AND ($4::uuid IS NULL OR booker_id = $4::uuid)
-        AND ($5::text IS NULL OR reference = $5::text)`
+        AND ($5::text IS NULL OR reference ILIKE '%' || $5::text || '%' ESCAPE '\\')
+        AND ($7::uuid IS NULL OR booker_id = $7::uuid OR facility_id = $7::uuid)
+        AND ($8::text IS NULL
+             OR ($8::text = 'in_house' AND booker_id = facility_id)
+             OR ($8::text = 'cross' AND (booker_id IS NULL OR facility_id IS NULL OR booker_id <> facility_id)))`
     const having = '($6::booking_status IS NULL OR bool_or(status = $6::booking_status))'
-    const filters = [type, date, facilityId, bookerId, reference, status]
+    // Part of a booking number, from anywhere in it ("K3F" finds AP-K3F9...). % and _ are taken as plain characters.
+    const referencePart = reference ? reference.replace(/[\\%_]/g, '\\$&') : null
+    const filters = [type, date, facilityId, bookerId, referencePart, status, accountId, bookedBy]
 
     const total = await db.query(`SELECT count(*)::int AS n FROM (SELECT 1 FROM bookings WHERE ${where} GROUP BY reference HAVING ${having}) AS g`, filters)
     const refs = await db.query(
-        `SELECT reference FROM bookings WHERE ${where} GROUP BY reference HAVING ${having} ORDER BY max(arrival) DESC LIMIT $7 OFFSET $8`,
+        `SELECT reference FROM bookings WHERE ${where} GROUP BY reference HAVING ${having} ORDER BY max(arrival) DESC LIMIT $9 OFFSET $10`,
         [...filters, limit, (page - 1) * limit]
     )
     const references = refs.rows.map((r) => r.reference)

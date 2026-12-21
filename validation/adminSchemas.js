@@ -17,7 +17,9 @@ const listUsers = z
     })
     .refine((q) => !(q.role === 'user' && q.status), { message: 'status only applies to facilities', path: ['status'] })
 
-// GET /admin/bookings?status=&type=&date=&facilityId=&bookerId=&reference=&page=&limit=
+// GET /admin/bookings?status=&type=&date=&facilityId=&bookerId=&accountId=&bookedBy=&reference=&page=&limit=
+//   bookedBy: in_house (a facility booked at itself) or cross (someone else booked)
+//   accountId: bookings made by OR at this account
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const isRealDate = (t) => {
     const d = new Date(`${t}T00:00:00Z`)
@@ -29,6 +31,8 @@ const listBookings = z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'That is not a real date').optional(),
     facilityId: z.string().regex(UUID, 'Not a valid id').optional(),
     bookerId: z.string().regex(UUID, 'Not a valid id').optional(),
+    accountId: z.string().regex(UUID, 'Not a valid id').optional(),
+    bookedBy: z.enum(['in_house', 'cross']).optional(),
     reference: text(20).optional(),
     page,
     limit: z.coerce.number().int().min(1).max(100).default(20),
