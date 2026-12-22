@@ -17,7 +17,7 @@ const loadAccount = async (id, role, client = db) => {
 
     const found = await client.query(
         `SELECT u.id, u.name, u.email, u.role, u.phone, u.state, u.city, u.created_at,
-                f.address, f.components_handled, f.stock_available, f.donation_needs,
+                f.address, f.website, f.components_handled, f.stock_available, f.donation_needs,
                 f.approved, f.approved_at, f.open_days, f.daily_limit,
                 ARRAY(SELECT to_char(d, 'YYYY-MM-DD') FROM unnest(f.closed_dates) AS d ORDER BY d) AS closed_dates
            FROM users u
@@ -41,6 +41,7 @@ const loadAccount = async (id, role, client = db) => {
     if (row.role === 'facility') {
         Object.assign(account, {
             address: row.address,
+            website: row.website,
             componentsHandled: row.components_handled,
             stockAvailable: row.stock_available,
             donationNeeds: row.donation_needs,
@@ -121,7 +122,7 @@ const applyFacilityUpdate = async (client, id, body, byAdmin = false) => {
     // NO KEY UPDATE: locks the rows against other edits, but a booking can still be made at
     // this facility at the same moment (a stronger lock could deadlock with it).
     const current = await client.query(
-        `SELECT u.name, u.state, u.city, u.phone, f.address, f.approved, f.components_handled,
+        `SELECT u.name, u.state, u.city, u.phone, f.address, f.website, f.approved, f.components_handled,
                 f.stock_available, f.donation_needs, f.open_days, f.daily_limit,
                 f.closed_dates::text[] AS closed_dates
            FROM facility_details f
@@ -178,6 +179,8 @@ const applyFacilityUpdate = async (client, id, body, byAdmin = false) => {
                 -- sorted, no repeats, and dates already in the past are dropped
                 closed_dates = ARRAY(SELECT DISTINCT d FROM unnest($7::date[]) AS d
                                       WHERE d >= current_date - 1 ORDER BY d),
+                -- the website never affects approval
+                website = $10,
                 -- a changed name, state, city or address takes the approval away
                 approved = (approved AND NOT $8::boolean),
                 approved_at = CASE WHEN approved AND NOT $8::boolean THEN approved_at END
@@ -192,6 +195,7 @@ const applyFacilityUpdate = async (client, id, body, byAdmin = false) => {
             closedDates,
             needsReapproval,
             id,
+            has('website') ? body.website : row.website,
         ]
     )
 

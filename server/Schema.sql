@@ -53,7 +53,6 @@ CREATE TABLE users (
     -- Store a hash of the emailed token, never the raw token.
     reset_token_hash    text,
     reset_token_expires timestamptz,
-    password_changed_at timestamptz,   -- used by verifyJWT; NULL means never changed
     created_at          timestamptz NOT NULL DEFAULT now(),
     UNIQUE (id, role),
     -- facilities must have a location, because search is by state and city
@@ -165,6 +164,7 @@ CREATE TABLE facility_details (
     user_id            uuid PRIMARY KEY,
     role               account_role NOT NULL DEFAULT 'facility' CHECK (role = 'facility'),
     address            text NOT NULL,     -- shown to users and used for the Maps link, not for search
+    website            text CHECK (website IS NULL OR (website ~* '^https?://[^[:space:]]+$' AND length(website) <= 250)),   -- optional; never affects approval
     components_handled text[] NOT NULL DEFAULT '{}',
     stock_available    jsonb  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(stock_available) = 'array'),
     donation_needs     jsonb  NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(donation_needs) = 'array'),

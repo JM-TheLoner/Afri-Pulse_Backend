@@ -1,10 +1,10 @@
 const crypto = require('crypto')
 const db = require('../config/dbConn')
 const rules = require('../config/bookingRules')
-const { evaluateFacility } = require('../utils/matching')
+const { evaluateFacility, checkDate } = require('../utils/matching')
 const { createNotification, adminIds } = require('../utils/notify')
 const { expireOverdue } = require('../utils/expireBookings')
-const { todayIn, addDays, isoWeekday, WEEKDAY_NAMES } = require('../utils/dates')
+const { todayIn, addDays } = require('../utils/dates')
 const { UUID } = require('../validation/bookingSchemas')
 
 // ---------------------------------------------------------------------------
@@ -35,9 +35,9 @@ const sendRuleError = (res, err) => res.status(err.status).json(err.body)
 // ---------------------------------------------------------------------------
 // POST /bookings
 //   { type, groups: [ { facilityId, date, people: [ { name, component, group, rh } ] } ] }
-// One group = one facility, one date, one booking number. A single facility for everyone is one
-// group; if nobody suits the whole party, send one group per facility. All groups are made together:
-// if any group is refused, nothing is booked.
+// One group = one facility, one date, one booking number. People for the same facility and date share a
+// group; the same facility on another date is another group. All groups are made together: if any group
+// is refused, nothing is booked.
 // ---------------------------------------------------------------------------
 const create = async (req, res) => {
     const { type, groups } = req.body
@@ -53,9 +53,15 @@ const create = async (req, res) => {
     if (dateProblems.length) return res.status(400).json({ error: 'Invalid input', details: dateProblems })
 
     const totalPeople = groups.reduce((sum, g) => sum + g.people.length, 0)
-    // Always lock facilities in the same order (by id), so two people booking the same two facilities
+    // Always lock facilities in the same order (by id, then date), so two people booking the same two facilities
     // at once cannot wait for each other forever.
-    const order = groups.map((group, index) => ({ group, index })).sort((a, b) => (a.group.facilityId < b.group.facilityId ? -1 : 1))
+    const order = groups
+        .map((group, index) => ({ group, index }))
+        .sort((a, b) =>
+            a.group.facilityId === b.group.facilityId
+                ? (a.group.date < b.group.date ? -1 : 1)
+                : (a.group.facilityId < b.group.facilityId ? -1 : 1)
+        )
 
     try {
         const made = await db.withTransaction(async (client) => {
@@ -136,37 +142,25 @@ const create = async (req, res) => {
                 // Donations: the facility's open days, closed dates and daily limit. (A request has a
                 // "needed by" date, so these do not apply. Walk-ins recorded by the facility itself are exempt.)
                 if (type === 'donate' && !own) {
-                    const weekday = isoWeekday(group.date)
-                    if (!facility.open_days.includes(weekday)) {
-                        throw fail(409, {
-                            error: `${facility.name} does not take donation bookings on ${WEEKDAY_NAMES[weekday - 1]}s`,
-                            code: 'closed_weekday',
-                            facilityId: facility.id,
-                            openDays: facility.open_days,
-                        })
-                    }
-                    if (facility.closed_dates.includes(group.date)) {
-                        throw fail(409, { error: `${facility.name} is closed on ${group.date}`, code: 'closed_date', facilityId: facility.id })
-                    }
-                    if (facility.daily_limit !== null) {
-                        const taken = (
-                            await client.query(
-                                `SELECT count(*)::int AS n FROM bookings
-                                  WHERE facility_id = $1 AND booking_date = $2 AND type = 'donate' AND status IN ('pending', 'completed')`,
-                                [facility.id, group.date]
-                            )
-                        ).rows[0].n
-                        if (taken + group.people.length > facility.daily_limit) {
-                            throw fail(409, {
-                                error:
-                                    taken >= facility.daily_limit
-                                        ? `${facility.name} is fully booked on ${group.date}`
-                                        : `${facility.name} has only ${facility.daily_limit - taken} place(s) left on ${group.date}`,
-                                code: 'day_full',
-                                facilityId: facility.id,
-                                placesLeft: Math.max(facility.daily_limit - taken, 0),
-                            })
-                        }
+                    const taken =
+                        facility.daily_limit === null
+                            ? 0
+                            : (
+                                  await client.query(
+                                      `SELECT count(*)::int AS n FROM bookings
+                                        WHERE facility_id = $1 AND booking_date = $2 AND type = 'donate' AND status IN ('pending', 'completed')`,
+                                      [facility.id, group.date]
+                                  )
+                              ).rows[0].n
+                    const wrong = checkDate(
+                        { name: facility.name, openDays: facility.open_days, closedDates: facility.closed_dates, dailyLimit: facility.daily_limit },
+                        group.date,
+                        taken,
+                        group.people.length
+                    )
+                    if (wrong) {
+                        const { code, message, ...extra } = wrong
+                        throw fail(409, { error: message, code, facilityId: facility.id, ...extra })
                     }
                 }
 
@@ -356,6 +350,18 @@ const getOne = async (req, res) => {
     res.json({ booking: toCards(rows.rows, [reference])[0] })
 }
 
+// GET /bookings/pending-count: how many people this account has waiting, and how many more it may add.
+// Regular users are limited (MAX_PENDING_PEOPLE_PER_USER); facilities are not, so limit and remaining are null.
+const pendingCount = async (req, res) => {
+    const pending = await db.withTransaction(async (client) => {
+        await expireOverdue(client, req.auth.id)   // overdue bookings no longer count as waiting
+        return (await client.query(`SELECT count(*)::int AS n FROM bookings WHERE booker_id = $1 AND status = 'pending'`, [req.auth.id])).rows[0].n
+    })
+    if (req.auth.role !== 'user') return res.json({ pending, limit: null, remaining: null })
+    const limit = rules.MAX_PENDING_PEOPLE_PER_USER
+    res.json({ pending, limit, remaining: Math.max(limit - pending, 0) })
+}
+
 // GET /bookings/people: the people this user has booked before, newest first, for quick repeat bookings.
 // Read straight from past bookings; nothing is stored separately. A person is a name + blood group + Rh.
 const people = async (req, res) => {
@@ -483,4 +489,4 @@ const setStatus = async (req, res) => {
     }
 }
 
-module.exports = { create, listMade, listIncoming, getOne, people, setStatus, changeStatus, RuleError, sendRuleError, ROW_SELECT, toCards }
+module.exports = { create, listMade, listIncoming, getOne, pendingCount, people, setStatus, changeStatus, RuleError, sendRuleError, ROW_SELECT, toCards }

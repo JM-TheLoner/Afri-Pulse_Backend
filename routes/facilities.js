@@ -11,6 +11,6 @@ const { locations, list, getOne, match } = require('../controllers/facilityContr
 router.get('/locations', searchLimiter, asyncHandler(locations))
 router.post('/match', searchLimiter, validate(schemas.matchBody), asyncHandler(match))
 router.get('/', searchLimiter, validate.query(schemas.listQuery), asyncHandler(list))
-router.get('/:id', searchLimiter, asyncHandler(getOne))
+router.get('/:id', searchLimiter, validate.query(schemas.oneQuery), asyncHandler(getOne))
 
 module.exports = router

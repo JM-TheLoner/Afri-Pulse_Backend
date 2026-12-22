@@ -20,8 +20,8 @@ const person = z.object({
 })
 
 // POST /bookings
-// One facility and one date per group. Everyone who fits one facility goes in one group; if no
-// facility suits everyone, send several groups (one per facility). At most 3 people in total.
+// One facility and one date per group (one booking number). People for the same facility and date go in one
+// group; the same facility on a different date is a different group. At most 3 people in total.
 const createBooking = z
     .object({
         type: z.enum(['donate', 'request'], { errorMap: () => ({ message: 'type must be donate or request' }) }),
@@ -34,20 +34,21 @@ const createBooking = z
                 })
             )
             .min(1, 'Add at least one facility')
-            .max(MAX_PEOPLE_PER_BOOKING, `At most ${MAX_PEOPLE_PER_BOOKING} facilities`),
+            .max(MAX_PEOPLE_PER_BOOKING, `At most ${MAX_PEOPLE_PER_BOOKING} bookings at a time`),
     })
     .superRefine((body, ctx) => {
         const total = body.groups.reduce((sum, g) => sum + g.people.length, 0)
         if (total > MAX_PEOPLE_PER_BOOKING) {
             ctx.addIssue({ code: 'custom', path: ['groups'], message: `At most ${MAX_PEOPLE_PER_BOOKING} people in total` })
         }
-        const seenFacilities = new Set()
+        const seenGroups = new Set()
         const seenPeople = new Set()
         body.groups.forEach((g, i) => {
-            if (seenFacilities.has(g.facilityId)) {
-                ctx.addIssue({ code: 'custom', path: ['groups', i, 'facilityId'], message: 'Each facility can appear only once; put its people in one group' })
+            const groupKey = `${g.facilityId}|${g.date}`
+            if (seenGroups.has(groupKey)) {
+                ctx.addIssue({ code: 'custom', path: ['groups', i, 'date'], message: 'This facility and date appear twice; put its people in one group' })
             }
-            seenFacilities.add(g.facilityId)
+            seenGroups.add(groupKey)
             g.people.forEach((p, j) => {
                 const key = [p.name.toLowerCase(), p.component, p.group, p.rh].join('|')
                 if (seenPeople.has(key)) ctx.addIssue({ code: 'custom', path: ['groups', i, 'people', j], message: 'This person is listed twice' })

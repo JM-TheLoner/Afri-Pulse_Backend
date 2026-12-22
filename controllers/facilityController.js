@@ -1,5 +1,5 @@
 const db = require('../config/dbConn')
-const { evaluateFacility } = require('../utils/matching')
+const { evaluateFacility, evaluatePerson, checkDate } = require('../utils/matching')
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -7,7 +7,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Closed dates that are already past are left out.
 const FACILITY_COLUMNS = `
     u.id, u.name, u.state, u.city, u.phone,
-    f.address, f.components_handled, f.stock_available, f.donation_needs, f.open_days, f.daily_limit,
+    f.address, f.website, f.components_handled, f.stock_available, f.donation_needs, f.open_days, f.daily_limit,
     ARRAY(SELECT to_char(d, 'YYYY-MM-DD') FROM unnest(f.closed_dates) AS d WHERE d >= current_date ORDER BY d) AS closed_dates`
 
 const mapsUrl = (row) =>
@@ -19,6 +19,7 @@ const publicFacility = (row) => ({
     state: row.state,
     city: row.city,
     address: row.address,
+    website: row.website,
     phone: row.phone,
     mapsUrl: mapsUrl(row),
     componentsHandled: row.components_handled,
@@ -53,8 +54,6 @@ const locations = async (req, res) => {
 }
 
 // GET /facilities?state=&city=&page=&limit=
-// GET /facilities?state=&city=&page=&limit=
-// City is optional. With no city, every approved facility in the state is returned.
 const list = async (req, res) => {
     const { state, city, page, limit } = req.query
 
@@ -62,7 +61,7 @@ const list = async (req, res) => {
         `SELECT count(*)::int AS n
            FROM users u JOIN facility_details f ON f.user_id = u.id
           WHERE u.role = 'facility' AND f.approved
-            AND lower(u.state) = lower($1)
+            AND lower(u.state) = lower($1) 
             AND ($2::text IS NULL OR lower(u.city) = lower($2))`,
         [state, city || null]
     )
@@ -70,7 +69,7 @@ const list = async (req, res) => {
         `SELECT ${FACILITY_COLUMNS}
            FROM users u JOIN facility_details f ON f.user_id = u.id
           WHERE u.role = 'facility' AND f.approved
-            AND lower(u.state) = lower($1)
+            AND lower(u.state) = lower($1) 
             AND ($2::text IS NULL OR lower(u.city) = lower($2))
           ORDER BY lower(u.name), u.id
           LIMIT $3 OFFSET $4`,
@@ -79,7 +78,24 @@ const list = async (req, res) => {
     res.json({ total: total.rows[0].n, page, limit, facilities: found.rows.map(publicFacility) })
 }
 
+// How many people are already booked for a donation at each facility on a date (pending or completed).
+// Returns a Map: facility id -> number. Used for the "fully booked" rule.
+const takenOn = async (facilityIds, date) => {
+    if (!date || facilityIds.length === 0) return new Map()
+    const result = await db.query(
+        `SELECT facility_id, count(*)::int AS n FROM bookings
+          WHERE facility_id = ANY($1::uuid[]) AND booking_date = $2::date AND type = 'donate' AND status IN ('pending', 'completed')
+          GROUP BY facility_id`,
+        [facilityIds, date]
+    )
+    return new Map(result.rows.map((row) => [row.facility_id, row.n]))
+}
+
 // GET /facilities/:id   (only approved facilities; anything else looks like it does not exist)
+// With ?type=&component=&group=&rh= (and optionally &date=) the reply also has "check": does this facility
+// suit that one person, and is the date fine? Each problem says which form fields it is about:
+//   check: { suitable, problems: [ { fields: ['component'] | ['group','rh'] | ['date'], reason, message } ] }
+// A date is only checked for a donation (a request has a "needed by" date, so no open-day rules apply).
 const getOne = async (req, res) => {
     const { id } = req.params
     if (!UUID.test(id)) return res.status(404).json({ error: 'Facility not found' })
@@ -91,15 +107,29 @@ const getOne = async (req, res) => {
         [id]
     )
     if (!found.rows[0]) return res.status(404).json({ error: 'Facility not found' })
-    res.json({ facility: publicFacility(found.rows[0]) })
+    const facility = publicFacility(found.rows[0])
+
+    const { type, component, group, rh, date } = req.query
+    if (!type) return res.json({ facility })
+
+    const verdict = evaluatePerson(facility, { component, group, rh }, type)
+    const problems = verdict.ok ? [] : [{ fields: verdict.fields, reason: verdict.reason, message: verdict.note }]
+    if (date && type === 'donate') {
+        const taken = (await takenOn([facility.id], date)).get(facility.id) || 0
+        const wrong = checkDate(facility, date, taken, 1)
+        if (wrong) problems.push({ fields: ['date'], reason: wrong.code, message: wrong.message })
+    }
+    res.json({ facility, check: { suitable: problems.length === 0, problems } })
 }
 
-// POST /facilities/match   { type, state, city, people: [{ component, group, rh }] }
+// POST /facilities/match   { type, state, city, date?, people: [{ component, group, rh }] }
 // Approved facilities in the city that suit AT LEAST ONE person in the group. Each one says which people
 // it suits (match.people, in the same order as the request) and why not for the others. A facility that
 // suits everyone is marked suitable: true and comes first. Facilities that suit nobody are left out.
+// The date (donations only) never decides who is listed: a facility that is only wrong on the date is
+// still returned, with match.date = { code, message } saying why (closed_weekday, closed_date, day_full).
 const match = async (req, res) => {
-    const { type, state, city, people } = req.body
+    const { type, state, city, date, people } = req.body
 
     const found = await db.query(
         `SELECT ${FACILITY_COLUMNS}
@@ -111,9 +141,11 @@ const match = async (req, res) => {
         [state, city]
     )
 
+    const taken = type === 'donate' ? await takenOn(found.rows.map((row) => row.id), date) : new Map()
+
     const facilities = found.rows
         .map(publicFacility)
-        .map((facility) => ({ ...facility, match: evaluateFacility(facility, people, type) }))
+        .map((facility) => ({ ...facility, match: evaluateFacility(facility, people, type, { date, taken: taken.get(facility.id) || 0 }) }))
         .filter((facility) => facility.match.suitableCount > 0)
         // suits everyone first, then the ones that suit most people, then by name (the list is already by name)
         .sort((a, b) => Number(b.match.suitable) - Number(a.match.suitable) || b.match.suitableCount - a.match.suitableCount)

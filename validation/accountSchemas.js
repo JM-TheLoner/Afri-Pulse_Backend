@@ -11,6 +11,41 @@ const phone = z.string().trim().regex(/^[0-9+()\-\s]{7,20}$/, 'Enter a valid pho
 const place = z.string().trim().min(2, 'Too short').max(60, 'Too long')
 const address = z.string().trim().min(5, 'Enter the full address').max(200, 'Address is too long')
 
+// A website: "www.example.com", "example.com" or a full "https://..." address. "https://" is added when it is
+// missing. Only http and https are allowed, so a "javascript:" address can never be saved.
+const WEBSITE_HOST =
+  /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i
+
+const isWebAddress = (text) => {
+  if (typeof text !== 'string') return null
+  const trimmed = text.trim()
+  if (trimmed.length === 0 || trimmed.length > 251) return null
+
+  try {
+    const url = new URL(trimmed)
+    const isHttp = url.protocol === 'http:' || url.protocol === 'https:'
+    const validHost =
+      url.hostname.length <= 253 &&
+      WEBSITE_HOST.test(url.hostname) &&
+      /\.[a-z]{2,}$/i.test(url.hostname)
+
+    if (!isHttp || !validHost || url.username || url.password) {
+      return null
+    }
+
+    return url.href
+  } catch {
+    return null
+  }
+}
+const website = z
+    .string()
+    .trim()
+    .max(200, 'Website is too long')
+    .regex(/^\S+$/, 'Enter a valid website')
+    .transform((text) => (/^https?:\/\//i.test(text) ? text : `https://${text}`))
+    .refine(isWebAddress, 'Enter a valid website')
+
 const notEmpty = (obj) => Object.keys(obj).length > 0
 const NOTHING = { message: 'Nothing to update' }
 
@@ -58,10 +93,11 @@ const updateFacility = z
         city: place.optional(),
         phone: phone.optional(),
         address: address.optional(),
+        // optional; "" or null removes it. Changing it never affects approval.
+        website: clearable(website),
         componentsHandled: z
             .array(z.enum(COMPONENTS, { errorMap: () => ({ message: 'Unknown component' }) }))
             .min(1, 'Choose at least one component')
-            .max(COMPONENTS.length)
             .optional(),
         stockAvailable: bloodList.optional(),
         donationNeeds: bloodList.optional(),
@@ -75,5 +111,5 @@ const updateFacility = z
 
 // Deleting an account asks for the password again.
 const deleteAccount = z.object({ password: z.string().min(1, 'Enter your password').max(200, 'Password is too long') })
-    
+
 module.exports = { updateUser, updateFacility, deleteAccount }
