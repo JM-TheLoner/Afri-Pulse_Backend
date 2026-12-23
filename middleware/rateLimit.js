@@ -46,7 +46,6 @@ const rateLimit = ({ windowMs, max, key, skipSuccessful = false, message, maxKey
 
         if (entry.count >= max) {
             const seconds = Math.max(1, Math.ceil((entry.resetAt - now) / 1000))
-            const minutes = Math.ceil(seconds / 60)
             res.setHeader('Retry-After', String(seconds))
             return res.status(429).json({
                 error: message || 'Too many attempts. Please try again later.',

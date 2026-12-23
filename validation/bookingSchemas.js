@@ -46,7 +46,7 @@ const createBooking = z
         body.groups.forEach((g, i) => {
             const groupKey = `${g.facilityId}|${g.date}`
             if (seenGroups.has(groupKey)) {
-                ctx.addIssue({ code: 'custom', path: ['groups', i, 'date'], message: 'This facility and date appear twice; put its people in one group' })
+                ctx.addIssue({ code: 'custom', path: ['groups', i, 'date'], message: 'This facility and date appear twice in the request' })
             }
             seenGroups.add(groupKey)
             g.people.forEach((p, j) => {

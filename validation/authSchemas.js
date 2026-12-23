@@ -41,7 +41,8 @@ const registerFacility = z
         componentsHandled: z
             .array(z.enum(COMPONENTS), { invalid_type_error: 'Choose the components you handle' })
             .min(1, 'Choose at least one component')
-            .max(COMPONENTS.length),
+            .max(COMPONENTS.length)
+            .refine((list) => new Set(list).size === list.length, 'Each component can only be listed once')
     })
     .superRefine((data, ctx) => checkPassword(data, ctx, 'password'))
 

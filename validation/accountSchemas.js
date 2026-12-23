@@ -98,6 +98,8 @@ const updateFacility = z
         componentsHandled: z
             .array(z.enum(COMPONENTS, { errorMap: () => ({ message: 'Unknown component' }) }))
             .min(1, 'Choose at least one component')
+            .max(COMPONENTS.length)
+            .refine((list) => new Set(list).size === list.length, 'Each component can only be listed once')
             .optional(),
         stockAvailable: bloodList.optional(),
         donationNeeds: bloodList.optional(),

@@ -4,9 +4,6 @@ const { clearRefreshCookie } = require('../utils/tokens')
 const { createNotification, adminIds } = require('../utils/notify')
 const { expireOverdue } = require('../utils/expireBookings')
 
-const dateText = (column) =>
-    `ARRAY(SELECT to_char(d, 'YYYY-MM-DD') FROM unnest(${column}) AS d ORDER BY d)`
-
 // What a logged-in account may see about itself. Never includes password or token hashes.
 // Dates come out as plain "YYYY-MM-DD" text, so they cannot shift with time zones.
 const loadAccount = async (id, role, client = db) => {
